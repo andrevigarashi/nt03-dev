@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="pt-pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NT03 - Apêndice III</title>
+    <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: 'Open Sans', sans-serif;
+            background-color: #f1f5f9;
+            margin: 0;
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+            color: #1e293b;
+        }
+
+        /* CABEÇALHO */
+        header {
+            height: 100px;
+            background: #ffffff;
+            border-bottom: 2px solid #e2e8f0;
+            display: flex;
+            align-items: center;
+            padding: 0 30px;
+            gap: 20px;
+            z-index: 1000;
+            position: relative;
+        }
+        .logo img { height: 35px; width: auto; }
+        .titles { flex: 1; }
+        h1 { font-size: 0.95rem; font-weight: 700; margin: 0; color: #0f172a; }
+        h2 { font-size: 0.75rem; font-weight: 400; margin: 2px 0 0 0; color: #64748b; }
+
+        /* LEGENDAS */
+        .legend { display: flex; gap: 15px; border-left: 1px solid #e2e8f0; padding-left: 20px; }
+        .legend-item { display: flex; align-items: center; gap: 6px; font-size: 0.65rem; font-weight: 700; }
+        .dot { width: 10px; height: 10px; border-radius: 50%; }
+
+        /* VIEWPORT & CANVAS */
+        #viewport {
+            width: 100%;
+            height: calc(100vh - 100px);
+            position: relative;
+            background-color: #f8fafc;
+            overflow: hidden;
+            cursor: grab;
+        }
+        #canvas {
+            position: absolute;
+            width: 4500px;
+            height: 3500px;
+            transform-origin: 0 0;
+        }
+
+        /* NODES */
+        .node {
+            position: absolute;
+            width: 340px;
+            min-height: 55px;
+            padding: 10px 15px;
+            border-radius: 1.5rem;
+            font-size: 0.7rem;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            user-select: none;
+            cursor: move;
+            z-index: 20;
+            background: #fff;
+            /* Removida a transição "all" para não atrasar o arraste manual */
+        }
+        
+        .action-inactive { border: 1.5px solid #cbd5e1; background: #C7C7C7; color: #000000; }
+        .action-active { background: #000000; color: #fff; border: 1.5px solid #000000; }
+        .figure { border: 1px solid #cbd5e1; }
+
+        .fig-title { font-weight: 700; display: block; pointer-events: none; }
+        .fig-body { font-weight: 400; display: block; margin-top: 1px; line-height: 1.2; pointer-events: none; }
+
+        /* INTERAÇÃO */
+        .node.selected { outline: 3px solid #005CA8; outline-offset: 1px; z-index: 100; transform: scale(1.03); }
+        .node.faded { opacity: 0.15; pointer-events: none; }
+        .node.related { opacity: 1 !important; z-index: 60; box-shadow: 0 0 15px rgba(0, 92, 168, 0.2); }
+        .node.dragging { opacity: 0.8; z-index: 1000; box-shadow: 0 10px 20px rgba(0,0,0,0.1); cursor: grabbing; transform: scale(1.05); }
+
+        svg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; }
+        .link { fill: none; stroke-width: 1; transition: opacity 0.3s; }
+        .link.highlight { stroke-width: 4; opacity: 1 !important; }
+        
+        .hint {
+          position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%);
+          font-size: 9.5px; color: #aaa; pointer-events: none; z-index: 100;
+          white-space: nowrap;
+          }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="logo"><img src="https://www.detran.sp.gov.br/702a783633529610cd8381ac4f5c7b5b.iix" alt="Detran SP"></div>
+    <div class="titles">
+        <h1>Apêndice III - Alinhamento da NT03 com o Plano de Segurança Viária do Estado de São Paulo</h1>
+        <h2>Nota Técnica 03 - Análise exploratória dos dados do sistema de saúde sob a ótica da segurança viária</h2>
+    </div>
+    <div class="legend">
+        <div class="legend-item"><span class="dot" style="background:#004077"></span> Relação direta</div>
+        <div class="legend-item"><span class="dot" style="background:#A4CFED"></span> Relação indireta</div>
+    </div>
+</header>
+
+<div id="viewport">
+    <div id="canvas">
+        <svg id="links-layer"></svg>
+    </div>
+</div>
+
+<div class="hint">Arraste os cartões individualmente · Clique no cartão para destacar relações · Arraste o fundo para navegar · Scroll para zoom</div>
+
+<script>
+    const data = {
+        figures: [
+            "Figura 1 - Número de óbitos por sinistros de trânsito por fonte de registro no estado de São Paulo por ano",
+            "Figura 2 – Comparação entre o número de óbitos por sinistros de trânsito entre o SIM/DATASUS e o Infosiga no estado de São Paulo entre 2015 e 2024",
+            "Figura 3 – Número de feridos graves e internações hospitalares por sinistros de trânsito no estado de São Paulo por ano",
+            "Figura 4 – Número de internações hospitalares por sinistros de trânsito no estado de São Paulo por ano",
+            "Figura 5 – Número de internações hospitalares por sinistros de trânsito por modo de transporte no estado de São Paulo por ano",
+            "Figura 6 - Proporção de internações hospitalares por sinistros de trânsito por sexo no estado de São Paulo por ano",
+            "Figura 7 – Número total de internações hospitalares por sinistros de trânsito segundo sexo e faixa etária no estado de São Paulo entre 2015 e 2025",
+            "Figura 8 – Proporção das internações por sinistros de trânsito por raça e modo de transporte no estado de São Paulo entre 2015 e 2025",
+            "Figura 9 – Taxa de internações hospitalares por sinistro de trânsito, por 100 mil habitantes, por município de internação e de residência, no estado de São Paulo, entre 2015 e 2024.",
+            "Figura 10 - Número de óbitos hospitalares por sinistros de trânsito no estado de São Paulo por ano",
+            "Figura 11 – Taxa de óbitos a cada 100 internações por sinistros de trânsito no estado de São Paulo por ano",
+            "Figura 12 – Tempo médio de permanência hospitalar das internações por sinistros de trânsito no estado de São Paulo por ano",
+            "Figura 13 – Taxa de ocupação da rede assistencial ocupada com sinistros de trânsito no estado de São Paulo em 2024 ",
+            "Figura 14 – Média de dias de permanência hospitalar por sinistros de trânsito por modo de transporte no estado de São Paulo por ano",
+            "Figura 15 – Valor total (em milhões) das internações por sinistros de trânsito no estado de São Paulo por ano",
+            "Figura 16 – Valor total (em milhões) de internações por sinistros de trânsito por tipo de serviço no estado de São Paulo por ano ",
+            "Figura 17 – Valor médio (em milhares) das internações hospitalares por sinistros de trânsito por modo de transporte no estado de São Paulo por ano",
+            "Figura 18 – Número de notificações de acidentes de trabalho por sinistros no estado de São Paulo por ano",
+            "Figura 19 – Proporção de notificações de acidentes de trabalho relacionados a sinistros por modo de transporte no estado de São Paulo por ano",
+            "Figura 20 – Taxa de notificações de acidentes de trabalho relacionados a sinistros por internação por modo de transporte no estado de São Paulo por ano",
+            "Figura 21 – Proporção de notificações de acidentes de trabalho relacionados a sinistros por emissão de CAT no estado de São Paulo por ano"
+        ],
+        actions: [
+            { id: 'a1', text: "Implementar sistema unificado de chamamento e triagem integrada para chamados de emergência", rels: {"Figura 3":"T","Figura 4":"T","Figura 5":"T","Figura 9":"S","Figura 12":"T","Figura 13":"S","Figura 14":"T","Figura 18":"T"} },
+            { id: 'a2', text: "Planejar estrategicamente a alocação espacial do efetivo de resposta a emergências, prevendo aumento da quantidade de profissionais e de veículos de atendimento", rels: {"Figura 9":"S","Figura 12":"T","Figura 13":"S","Figura 15":"T","Figura 16":"T","Figura 17":"T"} },
+            { id: 'a3', text: "Revisar continuamente os protocolos de atendimento pré-hospitalar e compatibilizar com os hospitalares, considerando os planos de ação regionais existentes da Rede de Urgência e Emergência", rels: {"Figura 12":"T"} },
+            { id: 'a4', text: "Implementar políticas de retenção e valorização de profissionais qualificados em atendimento pré-hospitalar", rels: {} },
+            { id: 'a5', text: "Estabelecer parcerias entre Corpo de Bombeiros da Polícia Militar e órgãos municipais de trânsito para estabelecimento de procedimentos de priorização de circulação das ambulâncias e viaturas", rels: {"Figura 9":"S","Figura 13":"S"} },
+            { id: 'a6', text: "Ampliar capacitação em Suporte Básico de Vida (SBV) para forças de segurança, professores, profissionais de transporte, motociclistas e trabalhadores estratégicos", rels: {"Figura 15":"T","Figura 16":"T","Figura 17":"T"} },
+            { id: 'a7', text: "Aprimorar a rede hospitalar de atenção ao trauma, com regionalização dos atendimentos e definição de unidades de referência", rels: {"Figura 9":"S","Figura 13":"S"} },
+            { id: 'a8', text: "Fortalecer a rede estadual integrada de atendimento hospitalar, aprimorando sua capacidade tecnológica e seus procedimentos", rels: {"Figura 9":"S","Figura 13":"S"} },
+            { id: 'a9', text: "Integrar os sistemas de informação de saúde", rels: {"Figura 1":"S","Figura 2":"S","Figura 3":"S","Figura 11":"S","Figura 21":"T"} },
+            { id: 'a10', text: "Ampliar o efetivo de profissionais de urgência e emergência", rels: {"Figura 4":"T","Figura 5":"T","Figura 9":"S","Figura 10":"T","Figura 12":"T","Figura 13":"S"} },
+            { id: 'a11', text: "Promover capacitação continuada para equipes multiprofissionais de urgência e emergência, com inclusão de protocolos de cuidado integral das vítimas e familiares", rels: {} },
+            { id: 'a12', text: "Revisar continuamente os protocolos de triagem para reabilitação a fim de garantir plena reabilitação física e psicológica das vítimas de sinistros de trânsito", rels: {"Figura 4":"S","Figura 5":"S","Figura 6":"S","Figura 7":"S","Figura 8":"S","Figura 10":"T","Figura 11":"T"} },
+            { id: 'a13', text: "Ampliar a oferta de atendimentos e o efetivo multiprofissional de equipes de reabilitação", rels: {"Figura 4":"S","Figura 5":"S","Figura 6":"S","Figura 7":"S","Figura 8":"S","Figura 10":"T","Figura 11":"T"} },
+            { id: 'a14', text: "Promover o cuidado especializado e humanizado às vítimas de sinistros e seus familiares", rels: {"Figura 4":"S","Figura 5":"S","Figura 6":"S","Figura 7":"S","Figura 8":"S","Figura 10":"T","Figura 11":"T","Figura 18":"T","Figura 19":"T","Figura 20":"T","Figura 21":"T"} },
+            { id: 'a15', text: "Instituir mecanismo estadual de alocação regionalizada de recursos voltado ao atendimento pré-hospitalar, hospitalar e à reabilitação integral de vítimas de sinistros", rels: {"Figura 1":"T","Figura 2":"T","Figura 3":"T","Figura 4":"T","Figura 5":"T","Figura 15":"S","Figura 16":"S","Figura 17":"S","Figura 18":"S","Figura 19":"T","Figura 20":"T","Figura 21":"T"} },
+            { id: 'a16', text: "Definir padrão e diretrizes de atendimento ao trauma, com diretrizes obrigatórias de atenção integral ao trauma nos contratos de concessão de rodovias, assegurando atendimento rápido e qualificado às vítimas", rels: {"Figura 9":"S","Figura 13":"S"} },
+            { id: 'a17', text: "Organizar e definir padrão de atendimento a sinistros em rodovias estaduais sob administração pública direta, com integração de serviços estaduais e municipais de urgência e emergência", rels: {"Figura 9":"S","Figura 13":"S"} },
+            { id: 'a18', text: "Integrar órgãos de trânsito municipais aos Grupos Regionais de Saúde e de Enfrentamento à Violência, fortalecendo a articulação intersetorial e implantando uma agenda permanente de discussão", rels: {} }
+        ]
+    };
+
+    const canvas = document.getElementById('canvas');
+    const svgLayer = document.getElementById('links-layer');
+    const viewport = document.getElementById('viewport');
+    
+    let scale = 1;
+    let offsetX = 10, offsetY = -25;
+    let selectedId = null;
+
+    // Variáveis para Arraste de Nós
+    let isDraggingNode = false;
+    let activeNode = null;
+    let nodeStartX, nodeStartY;
+    let mouseStartX, mouseStartY;
+
+    // Variáveis para Pan do Canvas
+    let isPanning = false;
+    let panStartX, panStartY;
+
+    function init() {
+        // Render Ações (2 colunas)
+        data.actions.forEach((a, i) => {
+            const hasRels = Object.keys(a.rels).length > 0;
+            const x = 50 + (i % 2) * 350;
+            const y = 40 + (Math.floor(i / 2) * 90);
+            createNode(a.id, a.text, hasRels ? 'action-active' : 'action-inactive', x, y);
+        });
+
+        // Render Figuras (3 colunas)
+        data.figures.forEach((f, i) => {
+            const id = `f${i}`;
+            const x = 800 + (i % 3) * 350;
+            const y = 40 + (Math.floor(i / 3) * 110);
+            
+            const splitChar = f.includes(' – ') ? ' – ' : ' - ';
+            const parts = f.split(splitChar);
+            const title = parts[0].trim();
+            const body = parts.slice(1).join(splitChar).trim().replace(/^[–\-\s]+/, '');
+            
+            const html = `<span class="fig-title">${title}</span><span class="fig-body">${body}</span>`;
+            createNode(id, html, 'figure', x, y);
+        });
+
+        drawLinks();
+        update();
+        setupGlobalEvents();
+    }
+
+    function createNode(id, content, type, x, y) {
+        const div = document.createElement('div');
+        div.id = id;
+        div.className = `node ${type}`;
+        div.style.left = `${x}px`;
+        div.style.top = `${y}px`;
+        div.innerHTML = content;
+        
+        // Início do Arraste do Nó
+        div.onmousedown = (e) => {
+            e.stopPropagation();
+            isDraggingNode = true;
+            activeNode = div;
+            div.classList.add('dragging');
+            
+            mouseStartX = e.clientX;
+            mouseStartY = e.clientY;
+            nodeStartX = parseInt(div.style.left);
+            nodeStartY = parseInt(div.style.top);
+        };
+
+        // Clique para seleção (apenas se não houver arraste significativo)
+        div.onclick = (e) => {
+            e.stopPropagation();
+            toggle(id);
+        };
+
+        canvas.appendChild(div);
+    }
+
+    function drawLinks() {
+        svgLayer.innerHTML = '';
+        data.actions.forEach(a => {
+            const aEl = document.getElementById(a.id);
+            Object.entries(a.rels).forEach(([figName, type]) => {
+                const fIdx = data.figures.findIndex(f => f.startsWith(figName));
+                if (fIdx === -1) return;
+                const fEl = document.getElementById(`f${fIdx}`);
+
+                // Captura posições atuais para desenhar as linhas
+                const x1 = parseInt(aEl.style.left) + aEl.offsetWidth;
+                const y1 = parseInt(aEl.style.top) + (aEl.offsetHeight / 2);
+                const x2 = parseInt(fEl.style.left);
+                const y2 = parseInt(fEl.style.top) + (fEl.offsetHeight / 2);
+
+                const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+                const cp = x1 + (x2 - x1) * 0.5;
+                path.setAttribute("d", `M ${x1} ${y1} C ${cp} ${y1}, ${cp} ${y2}, ${x2} ${y2}`);
+                path.setAttribute("class", "link");
+                path.setAttribute("stroke", type === 'S' ? '#004077' : '#A4CFED');
+                path.dataset.from = a.id;
+                path.dataset.to = `f${fIdx}`;
+                
+                // Aplica estado de seleção visual nas linhas
+                if (selectedId) {
+                    if (a.id === selectedId || `f${fIdx}` === selectedId) {
+                        path.classList.add('highlight');
+                    } else {
+                        path.style.opacity = '0.05';
+                    }
+                }
+                
+                svgLayer.appendChild(path);
+            });
+        });
+    }
+
+    function toggle(id) {
+        if (selectedId === id) { reset(); return; }
+        selectedId = id;
+        const related = new Set([id]);
+        
+        document.querySelectorAll('.link').forEach(l => {
+            if (l.dataset.from === id || l.dataset.to === id) {
+                related.add(l.dataset.from); related.add(l.dataset.to);
+                l.classList.add('highlight');
+                l.style.opacity = '1';
+            } else { 
+                l.classList.remove('highlight');
+                l.style.opacity = '0.05'; 
+            }
+        });
+
+        document.querySelectorAll('.node').forEach(n => {
+            n.classList.remove('selected', 'faded', 'related');
+            if (n.id === id) n.classList.add('selected');
+            else if (related.has(n.id)) n.classList.add('related');
+            else n.classList.add('faded');
+        });
+    }
+
+    function reset() {
+        selectedId = null;
+        document.querySelectorAll('.node').forEach(n => n.classList.remove('selected', 'faded', 'related'));
+        document.querySelectorAll('.link').forEach(l => { 
+            l.classList.remove('highlight'); 
+            l.style.opacity = '1'; 
+        });
+    }
+
+    function update() { 
+        canvas.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${scale})`; 
+    }
+
+    function setupGlobalEvents() {
+        // Movimento Global (Arraste de Nó ou Pan de Fundo)
+        window.onmousemove = (e) => {
+            if (isDraggingNode && activeNode) {
+                const dx = (e.clientX - mouseStartX) / scale;
+                const dy = (e.clientY - mouseStartY) / scale;
+                activeNode.style.left = `${nodeStartX + dx}px`;
+                activeNode.style.top = `${nodeStartY + dy}px`;
+                drawLinks(); // Atualiza linhas enquanto move
+            } else if (isPanning) {
+                offsetX = e.clientX - panStartX;
+                offsetY = e.clientY - panStartY;
+                update();
+            }
+        };
+
+        window.onmouseup = () => {
+            if (isDraggingNode && activeNode) {
+                activeNode.classList.remove('dragging');
+            }
+            isDraggingNode = false;
+            isPanning = false;
+            activeNode = null;
+        };
+
+        // ZOOM (Melhorado)
+        viewport.onwheel = (e) => {
+            e.preventDefault();
+            const zoomSpeed = 0.1;
+            const direction = e.deltaY > 0 ? -1 : 1;
+            const factor = 1 + direction * zoomSpeed;
+            
+            const newScale = Math.min(Math.max(0.2, scale * factor), 2);
+            
+            // Zoom em direção ao mouse
+            const rect = viewport.getBoundingClientRect();
+            const mx = e.clientX - rect.left;
+            const my = e.clientY - rect.top;
+            
+            offsetX = mx - (mx - offsetX) * (newScale / scale);
+            offsetY = my - (my - offsetY) * (newScale / scale);
+            
+            scale = newScale;
+            update();
+        };
+
+        // Início do Pan (Fundo)
+        viewport.onmousedown = (e) => {
+            if (e.target === viewport || e.target === canvas) {
+                isPanning = true;
+                panStartX = e.clientX - offsetX;
+                panStartY = e.clientY - offsetY;
+                reset();
+            }
+        };
+    }
+
+    window.onload = init;
+</script>
+
+</body>
+</html>
